@@ -1,0 +1,18 @@
+# ── Secrets & local env ───────────────────────────────────────────────────────
+# Never commit real secrets. Only *.example files belong in the repo.
+.env
+.env.local
+.env.production
+.image-tag.env
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+# Keep .vscode/ settings per-directory (api/.gitignore handles its own exceptions)
+.vscode/
+
+# ── Docker local overrides ────────────────────────────────────────────────────
+docker-compose.override.yml
