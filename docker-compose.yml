@@ -1,0 +1,125 @@
+x-dotnet-env: &dotnet-env
+  ConnectionStrings__Default: "Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+  AMQP_URL:     amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+  S3__Endpoint: http://garage:3900
+  S3__Bucket:   ${S3_BUCKET}
+  S3__Region:   ${S3_REGION}
+  S3__AccessKey: ${S3_ACCESS_KEY}
+  S3__SecretKey: ${S3_SECRET_KEY}
+
+x-dotnet-depends: &dotnet-depends
+  postgres:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+  garage:
+    condition: service_healthy
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18.3-alpine}
+    container_name: syrinxia-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB}
+      POSTGRES_USER:     ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+    command: >
+      postgres
+        -c shared_buffers=${PG_SHARED_BUFFERS:-256MB}
+        -c work_mem=${PG_WORK_MEM:-16MB}
+        -c maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-128MB}
+        -c log_min_duration_statement=${PG_LOG_MIN_DURATION:-500}
+        -c log_statement=ddl
+
+  # ── RabbitMQ ────────────────────────────────────────────────────────────────
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:3.13-management-alpine}
+    container_name: syrinxia-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Garage (S3-compatible object storage) ───────────────────────────────────
+  garage:
+    image: ${GARAGE_IMAGE:-dxflrs/garage:v2.2.0}
+    container_name: syrinxia-garage
+    ports:
+      - "${GARAGE_S3_PORT:-3900}:3900"
+      - "${GARAGE_RPC_PORT:-3901}:3901"
+      - "${GARAGE_WEB_PORT:-3903}:3903"
+    volumes:
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # ── Syrinxia API (ASP.NET Core + FastEndpoints) ─────────────────────────────
+  api:
+    image: ${API_IMAGE:-syrinxia-api:local}
+    build:
+      context: ./server
+      dockerfile: src/Syrinxia.Api/Dockerfile
+    container_name: syrinxia-api
+    restart: unless-stopped
+    environment:
+      <<: *dotnet-env
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      Jwt__AccessSecret:  ${JWT_ACCESS_SECRET}
+      S3__PublicEndpoint: ${S3_PUBLIC_ENDPOINT}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      <<: *dotnet-depends
+
+  # ── Syrinxia Workers (.NET Worker Service + all handlers) ───────────────────
+  workers:
+    image: ${WORKERS_IMAGE:-syrinxia-workers:local}
+    build:
+      context: ./server
+      dockerfile: src/Syrinxia.Workers/Dockerfile
+    container_name: syrinxia-workers
+    restart: unless-stopped
+    environment:
+      <<: *dotnet-env
+    depends_on:
+      <<: *dotnet-depends
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  garage_meta:
+  garage_data:
