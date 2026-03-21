@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<NsDepCopConfig>
+    <Allowed From="*" To="*" />
+
+    <Disallowed From="MinClean.Web.Domain.*"
+				To="MinClean.Web.Infrastructure.*" />
+    
+    <Disallowed From="MinClean.Web.CartFeatures.*"
+				To="MinClean.Web.Infrastructure.*" />
+    
+    <Disallowed From="MinClean.Web.ProductFeatures.*"
+				To="MinClean.Web.Infrastructure.*" />
+    
+    <Disallowed From="MinClean.Web.Domain.OrderAggregate.*"
+				To="MinClean.Web.Domain.CartAggregate.*" />
+
+    <AnalyzerConfig>
+        <IssueKind Name="IllegalDependency" Severity="Error" />
+    </AnalyzerConfig>
+</NsDepCopConfig>
