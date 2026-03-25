@@ -1,0 +1,23 @@
+# Caddy automatically obtains and renews TLS certificates from Let's Encrypt.
+# DOMAIN and STORAGE_DOMAIN are injected from the .env file via docker-compose.prod.yml.
+{$DOMAIN} {
+    reverse_proxy api:8080
+}
+
+{$STORAGE_DOMAIN} {
+    @cors_preflight method OPTIONS
+    handle @cors_preflight {
+        header Access-Control-Allow-Origin  "*"
+        header Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+        header Access-Control-Allow-Headers "*"
+        header Access-Control-Max-Age       "86400"
+        respond "" 204
+    }
+
+    reverse_proxy garage:3900 {
+        header_down -Access-Control-Allow-Origin
+    }
+
+    header Access-Control-Allow-Origin   "*"
+    header Access-Control-Expose-Headers "Content-Disposition"
+}
