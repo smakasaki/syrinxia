@@ -1,0 +1,19 @@
+metadata_dir = "/var/lib/garage/meta"
+data_dir     = "/var/lib/garage/data"
+db_engine    = "lmdb"
+
+replication_factor = 1
+
+rpc_bind_addr   = "[::]:3901"
+rpc_public_addr = "garage:3901"
+
+# Fixed secret for local dev — regenerate for production:  openssl rand -hex 32
+rpc_secret = "b3457afe9012345678abcdef9012345678abcdef9012345678abcdef90123456"
+
+[s3_api]
+s3_region     = "us-east-1"
+api_bind_addr = "[::]:3900"
+
+[admin]
+api_bind_addr = "[::]:3903"
+admin_token   = "dev-admin-token-garage-local"
