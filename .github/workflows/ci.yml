@@ -1,0 +1,198 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "**.md"
+      - ".gitignore"
+      - "docs/**"
+      - ".env*.example"
+  pull_request:
+  workflow_call:
+    outputs:
+      server_changed:
+        description: "Whether any server/** file changed"
+        value: ${{ jobs.changes.outputs.server }}
+      web_changed:
+        description: "Whether any web/** file changed"
+        value: ${{ jobs.changes.outputs.web }}
+
+concurrency:
+  group: ci-${{ github.workflow_ref }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Detect changed paths ───────────────────────────────────────────────────
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      server: ${{ steps.filter.outputs.server }}
+      web:    ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            server:
+              - "server/**"
+            web:
+              - "web/**"
+
+  # ── .NET: build ───────────────────────────────────────────────────────────
+  build-server:
+    name: .NET build
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: server/global.json
+          dotnet-quality: preview
+          cache: true
+          cache-dependency-path: server/**/*.csproj
+
+      - name: Restore
+        run: dotnet restore
+        working-directory: server
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+        working-directory: server
+
+  # ── .NET: unit tests (Workers — pure logic, no external deps) ─────────────
+  test-unit:
+    name: Unit tests (Workers)
+    needs: build-server
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: server/global.json
+          dotnet-quality: preview
+          cache: true
+          cache-dependency-path: server/**/*.csproj
+
+      - name: Restore
+        run: dotnet restore
+        working-directory: server
+
+      - name: Run unit tests
+        run: |
+          dotnet test tests/Syrinxia.Workers.Tests/Syrinxia.Workers.Tests.csproj \
+            -c Release \
+            --no-restore \
+            --logger "trx;LogFileName=unit-results.trx" \
+            --collect "XPlat Code Coverage"
+        working-directory: server
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-results
+          path: server/tests/Syrinxia.Workers.Tests/**/*.trx
+
+  # ── .NET: integration + E2E tests (API — needs Postgres via Docker) ────────
+  test-integration:
+    name: Integration & E2E tests (API)
+    needs: build-server
+    runs-on: ubuntu-latest
+    # Testcontainers starts its own Postgres inside Docker — no service block needed.
+    permissions:
+      contents: read
+
+    env:
+      # JWT secrets required by the API in Testing environment
+      Jwt__AccessSecret:  "ci-access-secret-must-be-at-least-32chars!!"
+      Jwt__RefreshSecret: "ci-refresh-secret-must-be-at-least-32chars!!"
+      # S3 config is irrelevant — IAmazonS3 is mocked in ApiFactory
+      S3__Endpoint:  "http://localhost:9000"
+      S3__AccessKey: "minioadmin"
+      S3__SecretKey: "minioadmin"
+      S3__Bucket:    "syrinxia"
+      # Wolverine is disabled in ASPNETCORE_ENVIRONMENT=Testing (set in ApiFactory)
+      AMQP_URL: "amqp://guest:guest@localhost:5672/"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: server/global.json
+          dotnet-quality: preview
+          cache: true
+          cache-dependency-path: server/**/*.csproj
+
+      - name: Restore
+        run: dotnet restore
+        working-directory: server
+
+      - name: Run integration & E2E tests
+        run: |
+          dotnet test tests/Syrinxia.Api.Tests/Syrinxia.Api.Tests.csproj \
+            -c Release \
+            --no-restore \
+            --logger "trx;LogFileName=integration-results.trx" \
+            --collect "XPlat Code Coverage"
+        working-directory: server
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-test-results
+          path: server/tests/Syrinxia.Api.Tests/**/*.trx
+
+  # ── Web: typecheck + lint + build ─────────────────────────────────────────
+  lint-web:
+    name: Web lint, typecheck & build
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
