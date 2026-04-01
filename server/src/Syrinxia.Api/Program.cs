@@ -130,11 +130,8 @@ app.UseFastEndpoints(c =>
     };
 });
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwaggerGen(options => options.Path = "/openapi/{documentName}.json");
-    app.MapScalarApiReference();
-}
+app.UseSwaggerGen(options => options.Path = "/openapi/{documentName}.json");
+app.MapScalarApiReference();
 
 await app.RunAsync();
 
