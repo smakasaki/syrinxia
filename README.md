@@ -2,7 +2,7 @@
 
 Audio processing platform. Upload audio files, create processing jobs (transcode, normalize, waveform, spectrogram, analysis), and download results.
 
-See `[docs/architecture.md](docs/architecture.md)` for system architecture, components, and event-driven flow.
+See [docs/architecture.md](docs/architecture.md) for system architecture, components, and event-driven flow.
 
 ---
 
